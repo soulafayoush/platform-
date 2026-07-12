@@ -1,0 +1,82 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL") // Required for migrations on Neon
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Post {
+  id        String   @id @default(cuid())
+  title     String
+  content   String?
+  published Boolean  @default(false)
+  authorId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Lesson {
+  id          String    @id @default(cuid())
+  topic       String
+  content     String
+  summary     String
+  quiz        String
+  code        String
+  status      String    @default("draft")
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model StudentSubmission {
+  id                String   @id @default(cuid())
+  studentName       String
+  studentLevel      String
+  code              String
+  language          String   @default("javascript")
+  status            String   @default("pending")
+  cleanCodeScore    Int      @default(0)
+  performanceScore  Int      @default(0)
+  accessibilityScore Int     @default(0)
+  securityScore     Int      @default(0)
+  bestPracticesScore Int     @default(0)
+  overallScore      Int      @default(0)
+  reviewNotes       String   @default("")
+  improvedCode      String   @default("")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model MediaAsset {
+  id         String    @id @default(cuid())
+  type       String
+  topic      String
+  url        String    @default("")
+  status     String    @default("pending")
+  publishedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+model AnalyticsRecord {
+  id              String   @id @default(cuid())
+  date            String
+  lessonsGenerated Int     @default(0)
+  imagesCreated   Int      @default(0)
+  videosCreated   Int      @default(0)
+  codeReviews     Int      @default(0)
+  aiScore         Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}

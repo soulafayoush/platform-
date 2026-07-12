@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 
 const GenerateVideoSchema = z.object({
   topic: z.string().min(3, "الموضوع يجب أن يكون 3 أحرف على الأقل"),
-  duration: z.number().optional().default(30),
+  duration: z.number().optional().default(5),
 });
 
 export async function POST(req: Request) {
@@ -19,18 +19,15 @@ export async function POST(req: Request) {
     }
 
     const { topic, duration } = parsed.data;
-    const thumbnailUrl = `https://picsum.photos/seed/${topic.replace(/\s/g, "-")}-video/640/360`;
+
+    const seed = topic.replace(/\s/g, "-").slice(0, 30);
+    const thumbnailUrl = `https://picsum.photos/seed/${seed}-video/640/360`;
 
     // Save to database
-    let savedAsset = null;
+    let savedAsset: { id: string; createdAt: Date } | null = null;
     try {
       savedAsset = await db.mediaAsset.create({
-        data: {
-          type: "video",
-          topic,
-          url: "",
-          status: "demo",
-        },
+        data: { type: "video", topic, url: "", status: "demo" },
       });
     } catch {
       // Database not available
@@ -44,14 +41,15 @@ export async function POST(req: Request) {
         duration,
         url: null,
         thumbnailUrl,
-        status: "demo",
-        message: "وضع العرض التجريبي - لا حاجة لمفاتيح API",
+        status: "coming_soon",
+        source: "placeholder",
+        message: "توليد الفيديو التعليمي قادم قريباً — هذه الميزة قيد التطوير",
         generatedAt: savedAsset?.createdAt ?? new Date().toISOString(),
       },
     });
   } catch {
     return Response.json(
-      { error: "حدث خطأ أثناء توليد الفيديو" },
+      { error: "حدث خطأ أثناء معالجة طلب الفيديو" },
       { status: 500 }
     );
   }

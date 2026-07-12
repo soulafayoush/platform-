@@ -39,15 +39,15 @@ export async function POST(req: Request) {
 
       // Record in analytics
       const today = now.toISOString().split("T")[0];
-      const existing = await db.analyticsRecord.findUnique({ where: { date: today } });
+      const existing = await db.analyticsRecord.findFirst({ where: { date: today } });
 
       if (existing) {
-        const updateData: Record<string, number> = {};
+        const updateData: Record<string, unknown> = {};
         if (type === "lesson") updateData.lessonsGenerated = { increment: 1 };
         else if (type === "image") updateData.imagesCreated = { increment: 1 };
         else if (type === "video") updateData.videosCreated = { increment: 1 };
 
-        await db.analyticsRecord.update({ where: { date: today }, data: updateData });
+        await db.analyticsRecord.update({ where: { id: existing.id }, data: updateData });
       } else {
         await db.analyticsRecord.create({
           data: {

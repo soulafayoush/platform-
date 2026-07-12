@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { isAIAvailable, getAI } from "@/lib/ai";
 
 const GenerateImageSchema = z.object({
   topic: z.string().min(3, "الموضوع يجب أن يكون 3 أحرف على الأقل"),
@@ -19,22 +20,48 @@ export async function POST(req: Request) {
     }
 
     const { topic, style } = parsed.data;
-    const seed = topic.replace(/\s/g, "-").slice(0, 30);
-    const imageUrl = `https://picsum.photos/seed/${seed}/800/500`;
+    let imageUrl: string;
+    let source: string;
+
+    const aiReady = await isAIAvailable();
+
+    if (aiReady) {
+      try {
+        const openai = getAI();
+        const response = await openai.images.generate({
+          model: "dall-e-3",
+          prompt: `Educational infographic about ${topic}, clean modern design with icons and diagrams, professional style, high quality, no text overlay`,
+          n: 1,
+          size: "1792x1024",
+          quality: "standard",
+        });
+
+        imageUrl = response.data?.[0]?.url || "";
+        if (imageUrl) {
+          source = "ai";
+        } else {
+          throw new Error("No image URL returned");
+        }
+      } catch {
+        // AI failed — use picsum fallback
+        const seed = topic.replace(/\s/g, "-").slice(0, 30);
+        imageUrl = `https://picsum.photos/seed/${seed}/800/500`;
+        source = "fallback";
+      }
+    } else {
+      const seed = topic.replace(/\s/g, "-").slice(0, 30);
+      imageUrl = `https://picsum.photos/seed/${seed}/800/500`;
+      source = "demo";
+    }
 
     // Save to database
-    let savedAsset = null;
+    let savedAsset: { id: string; createdAt: Date } | null = null;
     try {
       savedAsset = await db.mediaAsset.create({
-        data: {
-          type: "image",
-          topic,
-          url: imageUrl,
-          status: "generated",
-        },
+        data: { type: "image", topic, url: imageUrl, status: "generated" },
       });
     } catch {
-      // Database not available — continue in demo mode
+      // Database not available
     }
 
     return Response.json({
@@ -47,6 +74,7 @@ export async function POST(req: Request) {
         width: 800,
         height: 500,
         alt: `صورة تعليمية عن ${topic}`,
+        source,
         generatedAt: savedAsset?.createdAt ?? new Date().toISOString(),
       },
     });

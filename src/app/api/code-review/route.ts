@@ -441,10 +441,10 @@ export async function POST(req: Request) {
 
       // Update analytics
       const today = new Date().toISOString().split("T")[0];
-      const existing = await db.analyticsRecord.findUnique({ where: { date: today } });
+      const existing = await db.analyticsRecord.findFirst({ where: { date: today } });
       if (existing) {
         await db.analyticsRecord.update({
-          where: { date: today },
+          where: { id: existing.id },
           data: { codeReviews: { increment: 1 } },
         });
       } else {

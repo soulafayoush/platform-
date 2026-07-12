@@ -1,10 +1,29 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { isAIAvailable, getAI } from "@/lib/ai";
 
 const GenerateTextSchema = z.object({
   topic: z.string().min(3, "الموضوع يجب أن يكون 3 أحرف على الأقل").max(200),
   language: z.string().optional().default("ar"),
 });
+
+const SYSTEM_PROMPT = `أنت مساعد تعليمي متخصص. مهمتك توليد محتوى تعليمي عالي الجودة باللغة العربية.
+
+يجب أن تُرجع JSON بالشكل التالي فقط، بدون أي نص إضافي:
+{
+  "content": "الشرح التفصيلي كامل بالعربية مع عناوين markdown",
+  "summary": "ملخص من 5-7 نقاط رئيسية",
+  "quiz": [
+    {"id": 1, "question": "السؤال", "options": ["أ", "ب", "ج", "د"], "correct": 0}
+  ],
+  "code": "كود برمجي TypeScript يوضح المفهوم مع تعليقات عربية"
+}
+
+القواعد:
+- الشرح يجب أن يكون تفصيلياً مع أمثلة عملية
+- الكويز يجب أن يحتوي 5 أسئلة متعددة الخيارات
+- الكود يجب أن يكون TypeScript نظيف ومنظم
+- كل شيء بالعربية`;
 
 export async function POST(req: Request) {
   try {
@@ -20,26 +39,74 @@ export async function POST(req: Request) {
 
     const { topic } = parsed.data;
 
-    const content = generateMockContent(topic);
-    const summary = generateMockSummary(topic);
-    const quiz = generateMockQuiz(topic);
-    const code = generateMockCode(topic);
+    // Try real AI generation
+    const aiReady = await isAIAvailable();
+    let content = "";
+    let summary = "";
+    let quiz = "[]";
+    let code = "";
+    let source: string;
+
+    if (aiReady) {
+      try {
+        const openai = getAI();
+        const completion = await openai.chat.completions.create({
+          model: "gpt-4o-mini",
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            {
+              role: "user",
+              content: `ولّد محتوى تعليمي شامل عن: ${topic}. يجب أن يكون الشرح تفصيلياً مع أمثلة عملية، كويز من 5 أسئلة، وكود TypeScript.`,
+            },
+          ],
+          temperature: 0.7,
+          response_format: { type: "json_object" },
+        });
+
+        const raw = completion.choices[0]?.message?.content || "";
+
+        // Try to parse as JSON
+        try {
+          const jsonMatch = raw.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[0]);
+            content = parsed.content || "";
+            summary = parsed.summary || "";
+            quiz = JSON.stringify(parsed.quiz || []);
+            code = parsed.code || "";
+          }
+        } catch {
+          // If JSON parsing fails, use raw text as content
+          content = raw;
+          summary = generateFallbackSummary(topic);
+          quiz = generateFallbackQuiz(topic);
+          code = generateFallbackCode(topic);
+        }
+        source = "ai";
+      } catch {
+        // AI failed — use mock
+        content = generateMockContent(topic);
+        summary = generateMockSummary(topic);
+        quiz = generateMockQuiz(topic);
+        code = generateMockCode(topic);
+        source = "fallback";
+      }
+    } else {
+      content = generateMockContent(topic);
+      summary = generateMockSummary(topic);
+      quiz = generateMockQuiz(topic);
+      code = generateMockCode(topic);
+      source = "demo";
+    }
 
     // Save to database
-    let savedLesson = null;
+    let savedLesson: { id: string; createdAt: Date } | null = null;
     try {
       savedLesson = await db.lesson.create({
-        data: {
-          topic,
-          content,
-          summary,
-          quiz,
-          code,
-          status: "draft",
-        },
+        data: { topic, content, summary, quiz, code, status: "draft" },
       });
     } catch {
-      // Database not available — continue in demo mode
+      // Database not available
     }
 
     return Response.json({
@@ -52,6 +119,7 @@ export async function POST(req: Request) {
         quiz,
         code,
         status: "draft",
+        source,
         generatedAt: savedLesson?.createdAt ?? new Date().toISOString(),
       },
     });
@@ -63,165 +131,46 @@ export async function POST(req: Request) {
   }
 }
 
-// ─── Mock Content Generators ──────────────────────────────────────────
+// ─── Fallback Generators ────────────────────────────────────────────────
+
+function generateFallbackSummary(topic: string): string {
+  return `ملخص الدرس: ${topic}\n\nالنقاط الرئيسية:\n• فهم المفاهيم الأساسية\n• التطبيق العملي\n• أفضل الممارسات\n• أمثلة عملية\n• أهمية الاختبار والتوثيق`;
+}
+
+function generateFallbackQuiz(topic: string): string {
+  return JSON.stringify([
+    { id: 1, question: `ما الهدف من استخدام ${topic}؟`, options: ["تحسين الأداء", "زيادة الحجم", "تعقيد التطوير", "تقليل المطورين"], correct: 0 },
+    { id: 2, question: `أفضل ممارسة عند استخدام ${topic}؟`, options: ["تجنب الاختبارات", "كود نظيف ومنظم", "أسماء غامضة", "عدم المراجعة"], correct: 1 },
+    { id: 3, question: `المرحلة الأولى لتطبيق ${topic}؟`, options: ["تنفيذ مباشر", "تحليل المتطلبات", "حذف الكود", "تغيير الأدوات"], correct: 1 },
+    { id: 4, question: `كم عدد الأنواع الرئيسية؟`, options: ["واحد", "اثنان", "ثلاثة", "أربعة"], correct: 2 },
+    { id: 5, question: `لماذا التوثيق مهم؟`, options: ["لزيادة الحجم", "لتسهيل الصيانة", "لإبطاء التطوير", "لا أهمية"], correct: 1 },
+  ]);
+}
+
+function generateFallbackCode(topic: string): string {
+  const safe = topic.replace(/[^a-zA-Z0-9\u0600-\u06FF]/g, "_");
+  return `class ${safe}Manager {\n  private items: Map<string, any> = new Map();\n\n  addItem(key: string, value: any): void {\n    this.items.set(key, { value, createdAt: new Date().toISOString() });\n  }\n\n  getItem(key: string): any | undefined {\n    return this.items.get(key)?.value;\n  }\n}\n\nconst manager = new ${safe}Manager();\nmanager.addItem('example', { name: '${topic}' });`;
+}
 
 function generateMockContent(topic: string): string {
-  return `# ${topic}
-
-## المقدمة
-${topic} يُعدّ من المفاهيم الأساسية في عالم البرمجة والتكنولوجيا. يُستخدم هذا المفهوم على نطاق واسع في تطوير التطبيقات الحديثة ويعتبر ركيزة مهمة لأي مطور يسعى لبناء أنظمة قوية وقابلة للتوسع. في هذا الدرس، سنتعمق في فهم الأساسيات والمبادئ التي يقوم عليها هذا المفهوم، مع أمثلة عملية توضح كيفية تطبيقه في سيناريوهات حقيقية.
-
-## المفهوم الأساسي
-يتكون ${topic} من عدة عناصر أساسية تعمل معاً بشكل متكامل. العنصر الأول هو الفهم النظري للمبادئ الأساسية، والذي يشمل المعرفة بالتعريفات والمصطلحات المستخدمة. العنصر الثاني هو التطبيق العملي، حيث يتعلم المطور كيفية استخدام الأدوات والتقنيات المتاحة لتحقيق النتائج المطلوبة. أما العنصر الثالث فهو التقييم والتحسين المستمر، والذي يضمن أن الكود المكتوب يلبي معايير الجودة والأداء العالية.
-
-## كيف يعمل؟
-تعتمد آلية عمل ${topic} على عدة مراحل متتابعة تبدأ من التحليل وتنتهي بالتنفيذ. في المرحلة الأولى، يتم تحليل المتطلبات وفهمها بشكل كامل لضمان أن الحل المقترح يغطي جميع الاحتياجات. ثم تأتي مرحلة التصميم، حيث يتم هيكلة الحل بشكل منظم وواضح. بعد ذلك تأتي مرحلة التنفيذ، والتي تتضمن كتابة الكود الفعلي واختباره للتأكد من صحته.
-
-## الأنواع والتصنيفات
-يوجد عدة أنواع رئيسية لـ ${topic}، لكل منها استخداماته ومميزاته الخاصة:
-
-1. **النوع الأساسي**: يُستخدم في أبسط التطبيقات ويوفر الوظائف الأساسية المطلوبة. يتميز بالبساطة وسهولة الفهم، مما يجعله نقطة انطلاق مثالية للمبتدئين.
-
-2. **النوع المتقدم**: يوفر ميزات إضافية مثل الأداء المحسّن والتوسع الأفضل. يستخدم في التطبيقات الكبيرة التي تتطلب معالجة عالية للأداء.
-
-3. **النوع المتخصص**: مصمم للاستخدامات المحددة ويتضمن أدوات وتقنيات خاصة بمجال معين. مثالي للمشاريع التي تحتاج حلولاً مخصصة.
-
-## أمثلة تطبيقية
-لنأخذ مثالاً عملياً يوضح كيفية استخدام ${topic} في مشروع حقيقي. تخيل أننا نريد بناء نظام لإدارة المهام. نحتاج أولاً إلى تعريف هيكل البيانات الذي سيخزن المهام، ثم بناء واجهة المستخدم التي تتيح إضافة وتعديل وحذف المهام، وأخيراً ربط الواجهة مع منطق العمل لضمان أن كل شيء يعمل بشكل صحيح ومتسق.
-
-## أفضل الممارسات
-عند العمل مع ${topic}، من المهم اتباع أفضل الممارسات التالية:
-- كتابة كود نظيف ومنظم وسهل القراءة
-- استخدام أسماء واضحة ووصفية للمتغيرات والدوال
-- كتابة الاختبارات لضمان جودة الكود
-- توثيق الكود بشكل جيد
-- مراجعة الكود بانتظام وتحسينه
-
-## الخلاصة
-في هذا الدرس تعلمنا أساسيات ${topic} وكيفية تطبيقه عملياً. الممارسة هي المفتاح الرئيسي لإتقان هذا المفهوم، لذلك ننصح بتطبيق الأمثلة المذكورة أعلاه والتجربة بأنفسكم لفهم أعمق وأشمل.`;
+  return `# ${topic}\n\n## المقدمة\n${topic} يُعدّ من المفاهيم الأساسية في عالم البرمجة والتكنولوجيا. يُستخدم على نطاق واسع في تطوير التطبيقات الحديثة.\n\n## المفهوم الأساسي\nيتكون ${topic} من عدة عناصر أساسية تعمل معاً بشكل متكامل.\n\n## كيف يعمل؟\nتعتمد آلية عمل ${topic} على عدة مراحل متتابعة: التحليل، التصميم، ثم التنفيذ.\n\n## الأنواع\n1. **الأساسي** — أبسط التطبيقات\n2. **المتقدم** — ميزات إضافية\n3. **المتخصص** — استخدامات محددة\n\n## أفضل الممارسات\n- كتابة كود نظيف ومنظم\n- أسماء واضحة ووصفية\n- كتابة الاختبارات\n- التوثيق الجيد`;
 }
 
 function generateMockSummary(topic: string): string {
-  return `ملخص الدرس: ${topic}
-
-النقاط الرئيسية:
-• فهم المفاهيم الأساسية والمبادئ التي يقوم عليها ${topic}
-• التعرف على الأنواع المختلفة وكيفية اختيار المناسب لكل حالة
-• تطبيق الأمثلة العملية لبناء مشاريع حقيقية
-• اتباع أفضل الممارسات لضمان جودة الكود والأداء
-• أهمية الاختبار والتوثيق والمراجعة المستمرة`;
+  return `ملخص الدرس: ${topic}\n\n• فهم المفاهيم الأساسية\n• التعرف على الأنواع المختلفة\n• تطبيق الأمثلة العملية\n• اتباع أفضل الممارسات\n• أهمية الاختبار والتوثيق`;
 }
 
 function generateMockQuiz(topic: string): string {
   return JSON.stringify([
-    {
-      id: 1,
-      question: `ما هو الهدف الرئيسي من استخدام ${topic} في المشاريع البرمجية؟`,
-      options: [
-        "تحسين أداء التطبيق وجودة الكود",
-        "زيادة حجم المشروع",
-        "تعقيد عملية التطوير",
-        "تقليل عدد المطورين"
-      ],
-      correct: 0,
-    },
-    {
-      id: 2,
-      question: `أي من التالي يعتبر من أفضل الممارسات عند استخدام ${topic}؟`,
-      options: [
-        "تجنب كتابة الاختبارات لتوفير الوقت",
-        "كتابة كود نظيف ومنظم مع توثيق جيد",
-        "استخدام أسماء غامضة للمتغيرات",
-        "عدم مراجعة الكود بعد كتابته"
-      ],
-      correct: 1,
-    },
-    {
-      id: 3,
-      question: `ما هي المرحلة الأولى في تطبيق ${topic} عملياً؟`,
-      options: [
-        "التنفيذ المباشر بدون تخطيط",
-        "تحليل المتطلبات وفهمها بشكل كامل",
-        "حذف الكود القديم",
-        "تغيير أدوات التطوير"
-      ],
-      correct: 1,
-    },
-    {
-      id: 4,
-      question: `كم عدد الأنواع الرئيسية لـ ${topic} التي تم ذكرها في الدرس؟`,
-      options: ["نوع واحد", "نوعان", "ثلاثة أنواع", "أربعة أنواع"],
-      correct: 2,
-    },
-    {
-      id: 5,
-      question: `لماذا يعتبر التوثيق مهماً عند العمل مع ${topic}؟`,
-      options: [
-        "لزيادة حجم المشروع فقط",
-        "لتسهيل فهم الكود وصيانته لاحقاً",
-        "لإبطاء عملية التطوير",
-        "لا يوجد أهمية للتوثيق"
-      ],
-      correct: 1,
-    },
+    { id: 1, question: `ما الهدف الرئيسي من ${topic}؟`, options: ["تحسين الأداء", "زيادة الحجم", "تعقيد التطوير", "تقليل المطورين"], correct: 0 },
+    { id: 2, question: `أفضل ممارسة عند استخدام ${topic}؟`, options: ["تجنب الاختبارات", "كود نظيف", "أسماء غامضة", "عدم المراجعة"], correct: 1 },
+    { id: 3, question: `المرحلة الأولى؟`, options: ["تنفيذ مباشر", "تحليل المتطلبات", "حذف الكود", "تغيير الأدوات"], correct: 1 },
+    { id: 4, question: `كم عدد الأنواع؟`, options: ["واحد", "اثنان", "ثلاثة", "أربعة"], correct: 2 },
+    { id: 5, question: `لماذا التوثيق مهم؟`, options: ["لزيادة الحجم", "لتسهيل الصيانة", "لإبطاء التطوير", "لا أهمية"], correct: 1 },
   ]);
 }
 
 function generateMockCode(topic: string): string {
-  const safeTopic = topic.replace(/[^a-zA-Z0-9\u0600-\u06FF]/g, "_");
-  return `// مثال عملي: ${topic}
-// هذا الكود يوضح المفاهيم الأساسية المشروحة في الدرس
-
-class ${safeTopic}Manager {
-  private items: Map<string, any> = new Map();
-
-  // إضافة عنصر جديد
-  addItem(key: string, value: any): void {
-    if (this.items.has(key)) {
-      console.warn(\`العنصر "\${key}" موجود بالفعل\`);
-      return;
-    }
-    this.items.set(key, {
-      value,
-      createdAt: new Date().toISOString(),
-      status: 'active'
-    });
-  }
-
-  // استرجاع عنصر
-  getItem(key: string): any | undefined {
-    return this.items.get(key)?.value;
-  }
-
-  // تحديث عنصر
-  updateItem(key: string, newValue: any): boolean {
-    if (!this.items.has(key)) return false;
-    const item = this.items.get(key)!;
-    item.value = newValue;
-    item.updatedAt = new Date().toISOString();
-    return true;
-  }
-
-  // حذف عنصر
-  removeItem(key: string): boolean {
-    return this.items.delete(key);
-  }
-
-  // عرض جميع العناصر
-  listItems(): string[] {
-    return Array.from(this.items.keys());
-  }
-
-  // عدد العناصر النشطة
-  getActiveCount(): number {
-    return Array.from(this.items.values())
-      .filter(item => item.status === 'active').length;
-  }
-}
-
-// مثال على الاستخدام
-const manager = new ${safeTopic}Manager();
-manager.addItem('example', { name: '${topic}', priority: 'high' });
-console.log(manager.getItem('example'));
-console.log(\`Active items: \${manager.getActiveCount()}\`);`;
+  const safe = topic.replace(/[^a-zA-Z0-9\u0600-\u06FF]/g, "_");
+  return `// مثال عملي: ${topic}\nclass ${safe}Manager {\n  private items: Map<string, any> = new Map();\n  addItem(key: string, value: any): void {\n    if (this.items.has(key)) return;\n    this.items.set(key, { value, createdAt: new Date().toISOString(), status: 'active' });\n  }\n  getItem(key: string): any | undefined {\n    return this.items.get(key)?.value;\n  }\n  getActiveCount(): number {\n    return Array.from(this.items.values()).filter(i => i.status === 'active').length;\n  }\n}\nconst manager = new ${safe}Manager();\nmanager.addItem('example', { name: '${topic}', priority: 'high' });`;
 }

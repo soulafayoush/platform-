@@ -37,34 +37,37 @@ export default function QATerminal() {
     setInput('');
     setIsTyping(true);
 
-    // Simulate AI response (placeholder for PDF knowledge base)
-    setTimeout(() => {
-      const responses: Record<string, string> = {
-        default: `مرحباً! هذه محطة الأسئلة والأجوبة الذكية 🧠
+    // Call real AI API
+    try {
+      const historyForAPI = messages.slice(-10).map(m => ({ role: m.role, content: m.content }));
 
-قريباً سيتم ربط هذه المحطة بقاعدة بيانات PDF المعرفية لتقديم إجابات دقيقة مبنية على المحتوى التعليمي.
+      const res = await fetch('/api/qa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: question, history: historyForAPI }),
+      });
 
-الوضع الحالي: عرض تجريبي (Demo Mode)
-
-الميزات القادمة:
-• رفع ملفات PDF كمرجع معرفي
-• البحث الدلالي في المحتوى
-• إجابات مبنية على سياق الدروس
-• دعم أسئلة المتابعة
-
-شكراً لصبركم! 🚀`,
-      };
+      const data = await res.json();
 
       const assistantMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: responses.default,
+        content: data.data?.content || 'لم أتمكن من الحصول على إجابة.',
         timestamp: new Date().toLocaleTimeString('ar-SA'),
       };
 
       setMessages(prev => [...prev, assistantMsg]);
+    } catch {
+      const assistantMsg: Message = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: 'حدث خطأ في الاتصال بالخدمة. حاول مرة أخرى.',
+        timestamp: new Date().toLocaleTimeString('ar-SA'),
+      };
+      setMessages(prev => [...prev, assistantMsg]);
+    } finally {
       setIsTyping(false);
-    }, 1500);
+    }
   };
 
   return (
@@ -76,11 +79,11 @@ export default function QATerminal() {
         </div>
         <div>
           <h2 className="text-xl font-bold text-cyan-400 neon-text">محطة الأسئلة والأجوبة</h2>
-          <p className="text-sm text-slate-500">Q&A Terminal — قادم قريباً مع قاعدة بيانات PDF</p>
+          <p className="text-sm text-slate-400">Q&A Terminal — مساعد ذكي يجيب على أسئلتك</p>
         </div>
         <div className="mr-auto">
-          <span className="px-3 py-1 text-xs rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
-            قيد التطوير
+          <span className="px-3 py-1 text-xs rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+            متصل بالذكاء الاصطناعي
           </span>
         </div>
       </div>
@@ -225,11 +228,11 @@ export default function QATerminal() {
           {/* Status Card */}
           <div className="p-5 bg-slate-900/80 border border-amber-500/20 rounded-xl">
             <div className="flex items-center gap-2 mb-3">
-              <div className="w-2 h-2 rounded-full bg-amber-400 status-pulse" />
-              <h3 className="font-semibold text-amber-400 text-sm">وضع العرض التجريبي</h3>
+              <div className="w-2 h-2 rounded-full bg-emerald-400 status-pulse" />
+              <h3 className="font-semibold text-emerald-400 text-sm">متصل بالذكاء الاصطناعي</h3>
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              المحطة تعمل حالياً بوضع العرض التجريبي. عند ربط قاعدة بيانات PDF ستتوفر إجابات دقيقة ومبنية على سياق المحتوى التعليمي.
+              المحطة متصلة بخدمة الذكاء الاصطناعي وتقدم إجابات ذكية ومبنية على سياق محادثتك.
             </p>
           </div>
         </div>

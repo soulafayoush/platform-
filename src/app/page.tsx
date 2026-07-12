@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   Brain,
   Image as ImageIcon,
@@ -60,6 +60,15 @@ function SectionLoader() {
 export default function Home() {
   const [activeSection, setActiveSection] = useState<SectionId>('studio');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [systemStatus, setSystemStatus] = useState<{ ai: boolean; database: boolean } | null>(null);
+
+  // Check system status on mount
+  useEffect(() => {
+    fetch('/api/status')
+      .then(r => r.json())
+      .then(res => { if (res.success) setSystemStatus(res.data); })
+      .catch(() => {});
+  }, []);
 
   const handleSectionChange = useCallback((id: SectionId) => {
     setActiveSection(id);
@@ -80,7 +89,7 @@ export default function Home() {
           <Zap className="w-5 h-5 text-cyan-400" />
           <span className="font-bold text-cyan-400 neon-text">EduPlatform</span>
         </div>
-        <span className="mr-auto text-xs text-slate-500">DEMO</span>
+        <span className={`mr-auto text-xs px-2 py-0.5 rounded-full ${systemStatus?.ai ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' : 'bg-amber-400/10 text-amber-400 border border-amber-400/20'}`}>{systemStatus?.ai ? 'LIVE' : 'DEMO'}</span>
       </div>
 
       {/* Mobile Overlay */}
@@ -158,12 +167,19 @@ export default function Home() {
           <div className="p-4 border-t border-cyan-400/10">
             <div className="p-3 bg-slate-800/50 rounded-lg border border-cyan-400/10">
               <div className="flex items-center gap-2 mb-2">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 status-pulse" />
-                <span className="text-xs font-medium text-emerald-400">النظام يعمل</span>
+                <div className={`w-2 h-2 rounded-full status-pulse ${systemStatus?.ai ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                <span className={`text-xs font-medium ${systemStatus?.ai ? 'text-emerald-400' : 'text-amber-400'}`}>{systemStatus?.ai ? 'متصل بالذكاء الاصطناعي' : 'وضع العرض التجريبي'}</span>
               </div>
-              <p className="text-[10px] text-slate-600 leading-relaxed">
-                وضع العرض التجريبي — جميع الميزات تعمل بدون مفاتيح API
-              </p>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <div className={`w-1.5 h-1.5 rounded-full ${systemStatus?.ai ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                  <span className="text-[10px] text-slate-500">OpenAI {systemStatus?.ai ? 'متصل' : 'غير متصل'}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className={`w-1.5 h-1.5 rounded-full ${systemStatus?.database ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                  <span className="text-[10px] text-slate-500">Neon DB {systemStatus?.database ? 'متصل' : 'غير متصل'}</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>

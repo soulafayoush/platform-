@@ -1,8 +1,22 @@
 import { db } from "@/lib/db";
 
 // Generate mock data as fallback when DB is empty
-function generateMockRecords() {
-  const records = [];
+function generateMockRecords(): Array<{
+    date: string;
+    lessonsGenerated: number;
+    imagesCreated: number;
+    videosCreated: number;
+    codeReviews: number;
+    aiScore: number;
+  }> {
+  const records: Array<{
+    date: string;
+    lessonsGenerated: number;
+    imagesCreated: number;
+    videosCreated: number;
+    codeReviews: number;
+    aiScore: number;
+  }> = [];
   const now = new Date();
   for (let i = 29; i >= 0; i--) {
     const date = new Date(now);
